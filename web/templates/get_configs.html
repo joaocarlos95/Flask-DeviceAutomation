@@ -6,7 +6,7 @@
 {% block title %}PANDA | Get Configurations{% endblock %}
 
 {% block stylesheets %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/get_configs.css') }}">
+    <link rel="stylesheet" href="{{ static_asset_url('css/get_configs.css') }}">
 {% endblock %}
 
 {% block content %}
@@ -54,6 +54,20 @@
 
             {% call page.card("Targets", "Select groups, hosts, or a mix of both.", "fa-network-wired", "Step 2", "workflow-card") %}
                 <div class="source-message{% if target_source_error %} visible{% endif %}" id="targetSourceMessage">{{ target_source_error }}</div>
+                <div class="netbox-target-filters" id="netboxTargetFilters" hidden>
+                    <label class="target-filter-field" for="netboxTenantFilter">
+                        <span>Tenant</span>
+                        <select class="form-control" id="netboxTenantFilter">
+                            <option value="">Select a tenant</option>
+                        </select>
+                    </label>
+                    <label class="target-filter-field" for="netboxSiteFilter">
+                        <span>Site</span>
+                        <select class="form-control" id="netboxSiteFilter" disabled>
+                            <option value="">Select a tenant first</option>
+                        </select>
+                    </label>
+                </div>
                 <div class="toolbar">
                     <div class="search-box">
                         <i class="fas fa-search" aria-hidden="true"></i>
@@ -223,5 +237,5 @@
 {% endblock %}
 
 {% block scripts %}
-    <script src="{{ url_for('static', filename='js/get_configs.js') }}"></script>
+    <script src="{{ static_asset_url('js/get_configs.js') }}"></script>
 {% endblock %}

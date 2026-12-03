@@ -70,6 +70,16 @@ def set_netbox_token(app, token_value: str) -> None:
     app.config["NETBOX_TOKEN"] = token_value.strip()
 
 
+def get_device_username(app) -> str:
+    """Get the optional device username override from runtime config/environment."""
+    return app.config.get("DEVICE_USERNAME") or resolve_env_value("device_username", "DEVICE_USERNAME", "")
+
+
+def get_device_password(app) -> str:
+    """Get the optional device password override from runtime config/environment."""
+    return app.config.get("DEVICE_PASSWORD") or resolve_env_value("device_password", "DEVICE_PASSWORD", "")
+
+
 def resolve_inventory_files(app) -> dict:
     """Return resolved inventory paths and whether all expected files exist."""
     inventory_dir = pathlib.Path(get_inventory_directory(app))

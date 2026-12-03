@@ -1,0 +1,55 @@
+Value INTERFACE (\d+:\d+|\d+)
+Value DESCRIPTION (.*)
+Value VIRTUAL_ROUTER (.*)
+Value TYPE (.*)
+Value RANDOM_EARLY_DROP (.*)
+Value ADMIN_STATE (.*)
+Value LINK_STATE (\S+)
+Value LINK_UPS_NUM (\d+)
+Value LINK_UPS_LAST (.*)
+Value LINK_DOWNS_NUM (\d+)
+Value LINK_DOWNS_LAST (.*)
+Value List TAGGED_VLAN (\d+)
+Value List UNTAGGED_VLAN (\d+)
+
+Start
+  ^\s*Port:.*$$ -> Continue.Record
+  ^\s*Port:\s*${INTERFACE}(\s*\(${DESCRIPTION}\))?:?\s*$$
+  ^\s*Virtual-router:\s*${VIRTUAL_ROUTER}\s*$$
+  ^\s*Type:\s*${TYPE}\s*$$
+  ^\s*Random\s+Early\s+drop:\s*${RANDOM_EARLY_DROP}\s*$$
+  ^\s*Admin\s+state:\s*${ADMIN_STATE}
+  ^\s*Link\s+State:\s*${LINK_STATE}(,)?(\s)?.*$$
+  ^\s*Link\s+Ups:\s*${LINK_UPS_NUM}\s+Last:\s*${LINK_UPS_LAST}\s*$$
+  ^\s*Link\s+Downs:\s*${LINK_DOWNS_NUM}\s+Last:\s*${LINK_DOWNS_LAST}\s*$$
+  ^\s*.*Internal\s+Tag\s*=\s*${UNTAGGED_VLAN}\b.*$$
+  ^\s*.*802\.1Q\s+Tag\s*=\s*${TAGGED_VLAN}\b.*$$
+  ^\s*\S+\s+cfg:\s*$$
+  ^\s*Name:.*,?
+  ^\s*\S+\s*Tag=\S+\s+Mode=\S+\s+State=\S+\s*$$
+  ^\s*(Protocol|Trunking|Members|EDP|ELSM|Learning|Jumbo|EEE|MACsec|Link-Flap\s+Detection|Flow\s+Control|Priority\s+Flow\s+Control|Reflective\s+Relay|Link\s+up/down|QoS\s+Profile|Ingress|Egress|NetLogin|Smart\s+redundancy|Software\s+redundant\s+port|IPFIX|IPv\d+\s+Flow\s+Key\s+Mask|auto-polarity|Shared\s+packet\s+buffer|VMAN|Isolation|PTP|Time-Stamping|Dynamic|VM\s+Tracking):
+  ^\s*algorithm\s*$$
+  ^\s*(\S+\s+)?Ethernet(\s+OAM)?:
+  ^\s*\S+\s+(\S+\s+)*(Flooding|Rate):
+  ^\s*(\S+\s+)?Flow\s+Control:
+  ^\s*Reflective\s+Relay:
+  ^\s*Link\s+up/down\s+SNMP\s+trap
+  ^\s*QoS\s+Profile:
+  ^\s*(Ingress|Egress)\s+\S+
+  ^\s*NetLogin:?
+  ^\s*\S+\s+redundan\s+(\s+\S+)?:
+  ^\s*(IPFIX|DIP):
+  ^\s*IPv\d+\s+Flow\s+Key\s+Mask:
+  ^\s*Far-End-Fault-Indication:
+  ^\s*Shared\s+packet\s+buffer:
+  ^\s*VMAN\s+CEP\s+egress\s+filtering:
+  ^\s*(Isolation|PTP\s+Configured|Time-Stamping\s+Mode):
+  ^\s*(\S+\s+)+VLANs?(\s+\S+)?:\s+\S+\s*$$
+  ^\s*Port-specific\s+VLAN\s+ID:.*$$
+  ^\s*Description\s+String:.*$$
+  ^\s*Port\s+Partition:.*$$
+  ^\s*Available\s+Port\s+Partitions:.*$$
+  ^\s*Forward-Error-Correction:.*$$
+  ^\s*[\w\-\s/]+:.*$$
+  ^\s*$$
+  ^\s*.* -> Error

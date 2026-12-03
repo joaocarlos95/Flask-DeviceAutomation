@@ -9,11 +9,14 @@
             manualHosts: 'panda.get_configs.manual_hosts',
             excludedHosts: 'panda.get_configs.excluded_hosts',
             targetSource: 'panda.target.source',
+            netboxTenant: 'panda.get_configs.netbox_tenant',
+            netboxSite: 'panda.get_configs.netbox_site',
             runId: 'panda.get_configs.run_id'
         },
 
         init: function() {
             this.cache();
+            this.initNetboxFilterSearch();
             this.buildTargetChoices();
             this.restoreState();
             this.bindEvents();
@@ -42,6 +45,9 @@
             this.modalTargets = document.getElementById('selectedDeviceGroupsModal');
             this.emptyTargets = document.getElementById('deviceGroupSearchEmpty');
             this.sourceMessage = document.getElementById('targetSourceMessage');
+            this.netboxFilters = document.getElementById('netboxTargetFilters');
+            this.netboxTenantFilter = document.getElementById('netboxTenantFilter');
+            this.netboxSiteFilter = document.getElementById('netboxSiteFilter');
             this.executionRunState = document.getElementById('executionRunState');
             this.executionStatusList = document.getElementById('executionStatusList');
             this.executionRunningCount = document.getElementById('executionRunningCount');
@@ -84,8 +90,31 @@
             this.currentRunTargets = [];
         },
 
+        initNetboxFilterSearch: function() {
+            if (!$.fn.select2 || !this.netboxTenantFilter || !this.netboxSiteFilter) {
+                return;
+            }
+
+            $(this.netboxTenantFilter).select2({
+                allowClear: true,
+                minimumResultsForSearch: 0,
+                placeholder: 'Search tenants',
+                width: '100%'
+            });
+            $(this.netboxSiteFilter).select2({
+                allowClear: true,
+                minimumResultsForSearch: 0,
+                placeholder: 'Search sites',
+                width: '100%'
+            });
+        },
+
         targetKey: function(key) {
-            return key + ':' + this.getTargetSource();
+            var suffix = this.getTargetSource();
+            if (suffix === 'netbox') {
+                suffix += ':' + (this.netboxTenantFilter.value || 'all') + ':' + (this.netboxSiteFilter.value || 'all');
+            }
+            return key + ':' + suffix;
         },
 
         getTargetSource: function() {
@@ -199,24 +228,35 @@
             this.setSelected(this.groupSelect, this.selectionState.groups);
             this.setSelected(this.hostSelect, selectedHosts);
             this.syncChoiceCards();
+            if (this.targetSearch) {
+                this.filterTargets();
+            }
         },
 
         buildTargetChoices: function() {
+            var groupFragment = document.createDocumentFragment();
+            var hostFragment = document.createDocumentFragment();
             this.groupList.innerHTML = '';
             this.hostList.innerHTML = '';
 
-            this.getGroups().forEach(this.appendGroupChoice.bind(this));
-            this.getHosts().forEach(this.appendHostChoice.bind(this));
+            this.getGroups().forEach(function(group) {
+                this.appendGroupChoice(group, groupFragment);
+            }, this);
+            this.getHosts().forEach(function(host) {
+                this.appendHostChoice(host, hostFragment);
+            }, this);
+            this.groupList.appendChild(groupFragment);
+            this.hostList.appendChild(hostFragment);
             this.updateVisibleCounts();
         },
 
-        appendGroupChoice: function(group) {
+        appendGroupChoice: function(group, target) {
             var label = this.createChoice(group.label, group.value, 'group');
             label.dataset.devices = group.devices.join(' ');
-            this.groupList.appendChild(label);
+            target.appendChild(label);
         },
 
-        appendHostChoice: function(host) {
+        appendHostChoice: function(host, target) {
             var detail = host.hostname ? document.createElement('small') : null;
             var label = this.createChoice(host.label, host.value, 'host');
             var name = label.querySelector('.choice-name');
@@ -228,7 +268,7 @@
                 name.appendChild(detail);
             }
 
-            this.hostList.appendChild(label);
+            target.appendChild(label);
         },
 
         createChoice: function(text, value, type) {
@@ -409,6 +449,24 @@
             }
             window.addEventListener('panda:target-source-change', function(event) {
                 self.loadTargetSource(event.detail.source);
+            });
+
+            $(this.netboxTenantFilter).on('change.pandaNetboxFilters', function() {
+                sessionStorage.setItem(self.keys.netboxTenant, self.netboxTenantFilter.value);
+                sessionStorage.removeItem(self.keys.netboxSite);
+                self.loadTargetSource('netbox', {
+                    force: true,
+                    tenantId: self.netboxTenantFilter.value,
+                    siteId: ''
+                });
+            });
+            $(this.netboxSiteFilter).on('change.pandaNetboxFilters', function() {
+                sessionStorage.setItem(self.keys.netboxSite, self.netboxSiteFilter.value);
+                self.loadTargetSource('netbox', {
+                    force: true,
+                    tenantId: self.netboxTenantFilter.value,
+                    siteId: self.netboxSiteFilter.value
+                });
             });
 
             $('#runGetConfigsModal').on('show.bs.modal', function() {
@@ -604,10 +662,19 @@
             var self = this;
             var term = this.targetSearch.value;
             var visible = 0;
+            var selectedGroups = this.selectionState.groups || [];
+            var groupHostsLookup = {};
+
+            this.devicesForGroups(selectedGroups).forEach(function(host) {
+                groupHostsLookup[host] = true;
+            });
 
             document.querySelectorAll('#deviceGroupChoiceList .choice-card, #deviceHostChoiceList .choice-card').forEach(function(card) {
                 var haystack = [card.textContent, card.dataset.hostname, card.dataset.groups].join(' ');
-                var isVisible = self.matches(haystack, term);
+                var matchesSelectedGroups = card.dataset.type !== 'host'
+                    || !selectedGroups.length
+                    || !!groupHostsLookup[card.dataset.value];
+                var isVisible = matchesSelectedGroups && self.matches(haystack, term);
                 card.classList.toggle('hidden', !isVisible);
                 visible += isVisible ? 1 : 0;
             });
@@ -937,19 +1004,35 @@
             var source = sessionStorage.getItem(this.keys.targetSource);
             if (source && source !== this.getTargetSource()) {
                 this.loadTargetSource(source);
+            } else if (this.getTargetSource() === 'netbox') {
+                this.loadTargetSource('netbox', {force: true});
             }
         },
 
-        loadTargetSource: function(source) {
+        loadTargetSource: function(source, options) {
             var self = this;
+            var settings = options || {};
 
-            if (!this.groupSelect || source === this.getTargetSource()) {
+            if (!this.groupSelect || (source === this.getTargetSource() && !settings.force)) {
                 return;
+            }
+
+            var requestData = {source: source};
+            if (source === 'netbox') {
+                requestData.tenant_id = settings.tenantId !== undefined
+                    ? settings.tenantId
+                    : sessionStorage.getItem(this.keys.netboxTenant) || '';
+                requestData.site_id = settings.siteId !== undefined
+                    ? settings.siteId
+                    : sessionStorage.getItem(this.keys.netboxSite) || '';
+                if (!requestData.tenant_id) {
+                    requestData.site_id = '';
+                }
             }
 
             $.ajax({
                 url: '/target_options',
-                data: {source: source},
+                data: requestData,
                 success: function(data) {
                     if (self.sourceMessage) {
                         self.sourceMessage.textContent = data.error || '';
@@ -981,17 +1064,20 @@
 
         replaceTargets: function(data) {
             var groupDevices = data.group_devices || {};
+            var groupOptions = document.createDocumentFragment();
+            var hostOptions = document.createDocumentFragment();
 
             this.groupSelect.innerHTML = '';
             this.hostSelect.innerHTML = '';
             this.groupSelect.dataset.targetSource = data.source || 'inventory';
+            this.renderNetboxFilters(data);
             this.setSourceButtonState(this.groupSelect.dataset.targetSource);
             Object.keys(groupDevices).forEach(function(group) {
                 var option = document.createElement('option');
                 option.value = group;
                 option.textContent = group;
                 option.dataset.devices = (groupDevices[group] || []).join(' ');
-                this.groupSelect.appendChild(option);
+                groupOptions.appendChild(option);
             }, this);
             (data.inventory_hosts || []).forEach(function(host) {
                 var option = document.createElement('option');
@@ -999,11 +1085,50 @@
                 option.textContent = host.name;
                 option.dataset.hostname = host.hostname || '';
                 option.dataset.groups = (host.groups || []).join(' ');
-                this.hostSelect.appendChild(option);
+                hostOptions.appendChild(option);
             }, this);
+            this.groupSelect.appendChild(groupOptions);
+            this.hostSelect.appendChild(hostOptions);
             this.buildTargetChoices();
             this.restoreState();
             this.render();
+        },
+
+        renderNetboxFilters: function(data) {
+            var isNetbox = data.source === 'netbox';
+            this.netboxFilters.hidden = !isNetbox;
+            if (!isNetbox) {
+                return;
+            }
+
+            var selectedTenant = data.selected_tenant || '';
+            var selectedSite = data.selected_site || '';
+            this.netboxTenantFilter.innerHTML = '';
+            this.netboxTenantFilter.appendChild(new Option('Select a tenant', ''));
+            (data.tenants || []).forEach(function(tenant) {
+                this.netboxTenantFilter.appendChild(new Option(tenant.name, tenant.id));
+            }, this);
+            this.netboxTenantFilter.value = selectedTenant;
+
+            this.netboxSiteFilter.innerHTML = '';
+            if (selectedTenant) {
+                this.netboxSiteFilter.appendChild(new Option('Select a site', ''));
+                (data.sites || []).forEach(function(site) {
+                    this.netboxSiteFilter.appendChild(new Option(site.name, site.id));
+                }, this);
+                this.netboxSiteFilter.disabled = false;
+                this.netboxSiteFilter.value = selectedSite;
+            } else {
+                this.netboxSiteFilter.appendChild(new Option('Select a tenant first', ''));
+                this.netboxSiteFilter.disabled = true;
+            }
+
+            sessionStorage.setItem(this.keys.netboxTenant, selectedTenant);
+            sessionStorage.setItem(this.keys.netboxSite, selectedSite);
+            if ($.fn.select2) {
+                $(this.netboxTenantFilter).trigger('change.select2');
+                $(this.netboxSiteFilter).trigger('change.select2');
+            }
         },
 
         setSourceButtonState: function(source) {
@@ -1050,6 +1175,8 @@
                 contentType: 'application/json',
                 data: JSON.stringify({
                     targetSource: this.getTargetSource(),
+                    tenantId: this.getTargetSource() === 'netbox' ? this.netboxTenantFilter.value : '',
+                    siteId: this.getTargetSource() === 'netbox' ? this.netboxSiteFilter.value : '',
                     selectedDeviceGroups: this.selectedGroups(),
                     selectedDevices: runDevices,
                     excludedDevices: this.selectionState.excludedHosts.slice(),
@@ -1625,4 +1752,3 @@
 
     window.PandaGetConfigs = GetConfigs;
 })(window, document, jQuery);
-

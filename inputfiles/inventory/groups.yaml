@@ -6,6 +6,8 @@
 # =============================================================================
 extreme_exos_devices:
     platform: extreme_exos
+enterasys_devices:
+    platform: enterasys
 aruba_os_devices:
     platform: aruba_os
 aruba_aoscx_devices:
@@ -28,17 +30,3 @@ access_switches:
 wireless_controllers:
     data:
         role: wireless
-
-# =============================================================================
-# SITE GROUPS (Regional Settings)
-# Used to apply location-specific variables. This allows to change DNS 
-# or NTP globally for a specific city without touching individual host files.
-# =============================================================================
-site_lisbon:
-    data:
-        dns_servers: [8.8.8.8, 8.8.4.4]
-        ntp_server: "pt.pool.ntp.org"
-site_porto:
-    data:
-        dns_servers: [1.1.1.1, 1.0.0.1]
-        ntp_server: "pt.pool.ntp.org"

@@ -43,6 +43,8 @@ Copy `.env.example` to `.env` and adjust values:
 PORT=5001
 ROOT_DIRECTORY=.
 INVENTORY_DIRECTORY=inputfiles/inventory
+DEVICE_USERNAME=
+DEVICE_PASSWORD=
 NETBOX_URL=
 NETBOX_TOKEN=
 ```
@@ -51,6 +53,8 @@ Notes:
 - `ROOT_DIRECTORY` is the main workspace folder for a client context.
   PANDA uses it as the base folder to read and write project data (for example `inputfiles/` and `outputfiles/`).
 - `INVENTORY_DIRECTORY` must contain `hosts.yaml`, `groups.yaml`, and `defaults.yaml`.
+- `DEVICE_USERNAME` and `DEVICE_PASSWORD` optionally override the corresponding
+  credentials in the active inventory's `defaults.yaml` for all devices.
 - `NETBOX_URL` and `NETBOX_TOKEN` are optional unless you want NetBox source mode.
 
 ## Run the App

@@ -1,8 +1,12 @@
 import json
 import requests
 import time
+import urllib3
+from urllib3.exceptions import InsecureRequestWarning
 
 from .colors import Colors
+
+urllib3.disable_warnings(InsecureRequestWarning)
 
 
 class Netbox:
@@ -158,6 +162,19 @@ class Netbox:
             raise Exception(f"{Colors.NOK_RED}[Netbox]{Colors.END} Device {name} doesn't exist")
         return response['results'][0]
 
+    def get_device_by_ip(self, address: str) -> dict:
+
+        endpoint = f"/ipam/ip-addresses/?address={address}"
+        response = self.get_request(endpoint)
+        if response['count'] == 0:
+            raise Exception(f"{Colors.NOK_RED}[Netbox]{Colors.END} IP address {address} doesn't exist")
+
+        assigned_object = response['results'][0].get('assigned_object') or {}
+        device = assigned_object.get('device')
+        if not device:
+            raise Exception(f"{Colors.NOK_RED}[Netbox]{Colors.END} IP address {address} is not assigned to a device")
+        return device
+
     def get_virtual_chassis_by_name(self, name: str) -> dict:
 
         endpoint = f"/dcim/virtual-chassis/?name={name}"
@@ -196,13 +213,12 @@ class Netbox:
         print(f"{Colors.OK_GREEN}[Netbox]{Colors.END} Creating new interface {name} in device {hostname}")
         response = self.post_request(endpoint, data)
 
-    def update_interface(self, device: str, name: str, port_type: str=None, enabled: bool=None, mode: str=None, tagged_vlan: list=[], untagged_vlan: int=None):
+    def update_interface(self, device: str, name: str, enabled: bool=None, mode: str=None, tagged_vlan: list=None, untagged_vlan: int=None):
 
         data = {
-            'type': port_type,
             'enabled': enabled,
             'mode': mode,
-            'tagged_vlans': tagged_vlan,
+            'tagged_vlans': tagged_vlan or [],
             'untagged_vlan': untagged_vlan
         }
 
@@ -222,6 +238,14 @@ class Netbox:
         if response['count'] == 0:
             raise Exception(f"{Colors.NOK_RED}[Netbox]{Colors.END} Interface {name} in device {device} doesn't exist")
         return response['results'][0]
+
+    def get_interface_by_vlan_id(self, vlan_id: int) -> dict:
+        
+        endpoint = f"/dcim/interfaces/?vlan={vlan_id}"
+        response = self.get_request(endpoint)
+        if response['count'] == 0:
+            raise Exception(f"{Colors.NOK_RED}[Netbox]{Colors.END} No interfaces found with VLAN ID {vlan_id}")
+        return response['results']
 
     def get_rearport_by_name(self, name: str) -> dict:
 
@@ -367,10 +391,12 @@ class Netbox:
         print(f"{Colors.OK_GREEN}[Netbox]{Colors.END} Creating new VLAN: {name} ({vid})")
         response = self.post_request(endpoint, data)
     
-    def get_vlan_by_vid(self, vid: int) -> dict:
+    def get_vlan_by_vid(self, vid: int, site: str) -> dict:
 
-        endpoint = f"/ipam/vlans/?vid={vid}"
+        endpoint = f"/ipam/vlans/?vid={vid}&site_name={site}"
         response = self.get_request(endpoint)
         if response['count'] == 0:
-            raise Exception(f"{Colors.NOK_RED}[Netbox]{Colors.END} VLAN {vid} doesn't exist")
+            raise Exception(
+                f"{Colors.NOK_RED}[Netbox]{Colors.END} VLAN {vid} doesn't exist at site {site}"
+            )
         return response['results'][0]

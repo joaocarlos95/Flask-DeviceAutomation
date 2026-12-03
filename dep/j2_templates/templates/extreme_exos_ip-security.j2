@@ -1,0 +1,8 @@
+{#- DHCP Snooping -#}
+
+{% for vlan in dhcp-snooping.vlans %}
+    enable ip-security dhcp-snooping vlan {{ vlan }} ports all violation-action drop-packet snmp-trap
+{% endfor %}
+{% for port in dhcp-snooping.trusted-ports %}
+    configure trusted-ports {{ port }} trust-for dhcp-server
+{% endfor %}

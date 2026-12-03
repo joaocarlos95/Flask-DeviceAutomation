@@ -5,11 +5,13 @@ import threading
 import warnings
 from pathlib import Path
 from dotenv import load_dotenv
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, render_template, request, jsonify, url_for
 from nornir.core.configuration import ConflictingConfigurationWarning
+from nornir.core.inventory import Host
 
 from services.config_options_service import get_config_options, init_config_options, set_config_options
 from services.execution_service import build_nornir_target_filter
+from services.file_open_service import open_file_with_system_application
 from services.get_configs_pipeline_service import run_get_configs_pipeline
 from services.ntc_templates_service import build_ntc_templates_runtime
 from services.runtime_service import get_network_handler, init_netbox, init_network_handler
@@ -34,6 +36,17 @@ load_dotenv()
 app = Flask(__name__, template_folder='web/templates', static_folder='web/static')
 app.extensions["run_status"] = {}
 app.extensions["run_status_lock"] = threading.Lock()
+
+
+@app.template_global()
+def static_asset_url(filename: str) -> str:
+    """Return a versioned static-asset URL so browsers refresh changed UI files."""
+    asset_path = Path(app.static_folder) / filename
+    try:
+        version = asset_path.stat().st_mtime_ns
+    except OSError:
+        version = 0
+    return url_for("static", filename=filename, v=version)
 
 
 def format_elapsed_duration(total_seconds: float) -> str:
@@ -76,7 +89,12 @@ def get_configs():
 def target_options():
     """Return target options (inventory or NetBox) in JSON."""
     target_source = normalize_target_source(request.args.get('source'))
-    options = get_target_options(app, target_source)
+    options = get_target_options(
+        app,
+        target_source,
+        tenant_id=request.args.get('tenant_id'),
+        site_id=request.args.get('site_id'),
+    )
 
     if options.get('error'):
         return jsonify(options), 400
@@ -174,20 +192,23 @@ def run_get_configs():
     """Start get-configs run in background and return run id."""
     selected_data = request.get_json() or {}
     target_source = normalize_target_source(selected_data.get("targetSource"))
+    tenant_id = selected_data.get("tenantId")
+    site_id = selected_data.get("siteId")
     get_configs_info = selected_data.get('informationDataSelected', [])
     selected_groups = selected_data.get('selectedDeviceGroups', []) or []
     selected_devices = selected_data.get('selectedDevices', []) or []
     excluded_devices = set(selected_data.get('excludedDevices', []) or [])
 
-    # Resolve final target devices on backend using the same source map used by the UI.
-    # This avoids frontend selection mismatches and guarantees group expansion.
-    target_options = get_target_options(app, target_source)
-    group_devices_map = target_options.get("group_devices", {}) or {}
+    # The UI sends its fully expanded device list. Avoid downloading the NetBox
+    # inventory again here, which would delay creation of the background run.
     resolved_devices = set()
-    for group in selected_groups:
-        for device_name in group_devices_map.get(group, []):
-            if device_name not in excluded_devices:
-                resolved_devices.add(device_name)
+    if target_source != "netbox":
+        target_options = get_target_options(app, target_source)
+        group_devices_map = target_options.get("group_devices", {}) or {}
+        for group in selected_groups:
+            for device_name in group_devices_map.get(group, []):
+                if device_name not in excluded_devices:
+                    resolved_devices.add(device_name)
     for device_name in selected_devices:
         if device_name not in excluded_devices:
             resolved_devices.add(device_name)
@@ -205,6 +226,27 @@ def run_get_configs():
         return jsonify(error='No device groups or devices selected.'), 400
 
     network_handler = get_network_handler(app)
+    if target_source == "netbox":
+        netbox_hosts = app.extensions.get("netbox_target_hosts", {})
+        inventory = network_handler.nornir.inventory
+        for device_name in resolved_devices:
+            device = netbox_hosts.get(device_name)
+            if not device:
+                continue
+
+            existing_host = inventory.hosts.get(device_name)
+            if existing_host is not None:
+                existing_host.hostname = device.get("hostname") or existing_host.hostname
+                existing_host.platform = device.get("platform") or existing_host.platform
+                continue
+
+            inventory.hosts[device_name] = Host(
+                name=device_name,
+                hostname=device.get("hostname") or device_name,
+                platform=device.get("platform") or None,
+                defaults=inventory.defaults,
+            )
+
     inventory_hostnames = set(network_handler.nornir.inventory.hosts.keys())
     missing_devices = [device for device in resolved_devices if device not in inventory_hostnames]
     present_devices = [device for device in resolved_devices if device in inventory_hostnames]
@@ -239,6 +281,8 @@ def run_get_configs():
             "error": "",
             "run_context": {
                 "target_source": target_source,
+                "tenant_id": tenant_id if target_source == "netbox" else "",
+                "site_id": site_id if target_source == "netbox" else "",
                 "information_data_selected": list(get_configs_info),
                 "target_devices_selected": list(resolved_devices),
                 "selected_groups": list(selected_groups),
@@ -381,10 +425,8 @@ def open_output_file():
         return jsonify(error="File not found."), 404
 
     try:
-        os.startfile(str(file_path))
-    except AttributeError:
-        return jsonify(error="Opening files is only supported on Windows."), 500
-    except OSError as exception:
+        open_file_with_system_application(file_path)
+    except (OSError, RuntimeError) as exception:
         return jsonify(error=str(exception)), 500
 
     return jsonify(success=True)

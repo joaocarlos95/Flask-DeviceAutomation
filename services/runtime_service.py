@@ -1,6 +1,8 @@
 from classes.network_handler import NetworkHandler
 from classes.netbox import Netbox
 from services.settings_service import (
+    get_device_password,
+    get_device_username,
     get_netbox_token,
     get_netbox_url,
     get_root_directory,
@@ -36,6 +38,12 @@ def init_network_handler(app) -> None:
         group_file=inventory_files["groups"],
         defaults_file=inventory_files["defaults"],
     )
+    device_username = get_device_username(app)
+    device_password = get_device_password(app)
+    if device_username:
+        network_handler.nornir.inventory.defaults.username = device_username
+    if device_password:
+        network_handler.nornir.inventory.defaults.password = device_password
     network_handler.dir = get_root_directory(app)
     set_network_handler(app, network_handler)
 
@@ -47,3 +55,5 @@ def init_netbox(app) -> None:
         token=get_netbox_token(app),
     )
     set_netbox(app, netbox)
+    app.extensions.pop("netbox_target_metadata_cache", None)
+    app.extensions.pop("netbox_target_hosts", None)

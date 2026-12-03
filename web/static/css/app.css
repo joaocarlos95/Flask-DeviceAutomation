@@ -106,6 +106,7 @@ body {
 body.app-body {
     background: var(--bg);
     color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
     font-size: var(--font-size);
     margin: 0;
     overflow: hidden;
